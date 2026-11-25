@@ -259,6 +259,17 @@ export default withNextIntl({
   // the Worker then exceeds the startup CPU limit). Wrangler bundles the Prisma wasm itself.
   webpack(config, { isServer }) {
     if (isCloudflare && isServer) {
+      // Redis, Kafka and ClickHouse are not used on Cloudflare; their clients would only grow the
+      // bundle that every cold start parses and compiles.
+      config.resolve.alias = {
+        ...config.resolve.alias,
+        redis$: path.resolve('cloudflare/stubs/redis.js'),
+        kafkajs$: path.resolve('cloudflare/stubs/kafkajs.js'),
+        '@clickhouse/client$': path.resolve('cloudflare/stubs/clickhouse.js'),
+        // Server rendering only: the browser bundle keeps the real package.
+        'lucide-react$': path.resolve('cloudflare/stubs/lucide-react.js'),
+      };
+
       config.externals.push(({ context, request }, callback) => {
         if (request?.endsWith('.wasm?module')) {
           return callback(null, `import ${path.resolve(context, request)}`);

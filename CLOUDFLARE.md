@@ -16,9 +16,20 @@ It is served at `https://analytics.adrianosouzacosta.com.br`, behind Cloudflare 
 | `next.config.ts` | When `CLOUDFLARE_BUILD` is set: leaves build tools and unused engines out of file tracing, keeps `@prisma/adapter-pg` external (so `pg` gets its Workers socket) and leaves the Prisma `.wasm?module` import for Wrangler to bundle. |
 | `open-next.config.ts` | Builds with webpack. Turbopack copies the Prisma client into every route (38 MB), and the Worker then exceeds the startup CPU limit; webpack shares it (16 MB, about 310 ms startup). |
 | `wrangler.jsonc` | Custom domain only (workers.dev and preview URLs off, so Access cannot be bypassed), placement next to the database (`aws:us-east-1`), the sign-in rate limiter, `CLIENT_IP_HEADER=cf-connecting-ip` (Umami otherwise trusts a client-sent `True-Client-IP` first), logs and traces. |
+| `src/components/icons.ts` | Exports the icons the app uses instead of `export * from 'lucide-react'`, which kept every icon in the server bundle. |
+| `cloudflare/stubs/` | Server-only stand-ins aliased in `next.config.ts`: inert `redis`, `kafkajs` and `@clickhouse/client` (not used on Cloudflare; Umami builds a Redis client at import time), and a `lucide-react` with only the icons in use, because `@umami/react-zen` re-exports the whole package at runtime. Run `node cloudflare/stubs/generate-lucide-react.mjs` after using a new icon. |
 | `package.json` (`build:cf`, `preview:cf`, `deploy:cf`) | Build and deploy scripts. |
 
-The gzipped bundle is about 4.1 MB, so the Workers Paid plan is required (Free allows 3 MB).
+The gzipped bundle is about 3.7 MB, so the Workers Paid plan is required (Free allows 3 MB).
+
+## Latency
+
+A request served by a warm isolate takes about 30 ms of CPU. A cold isolate first runs the
+startup (about 370 ms, parsing the 15 MB server bundle) and then loads the Next.js server on the
+first request (about 700 ms of CPU in production), because OpenNext imports the server handler
+lazily. With little traffic most requests reach a cold isolate, so they take 1 to 1.5 s end to end.
+Trimming the bundle (icons, unused Redis/Kafka/ClickHouse clients) cut the cold CPU by about 18%.
+Visitors do not wait on it: the tracker sends events in the background. A mobile app should do the same.
 
 ## Local run
 
@@ -83,6 +94,5 @@ Leave out `name` for a screen view. `id` keeps one person across networks, which
 ## Known gaps
 
 - A payload `ip` (server-side tracking) gets no location on Workers: there is no MaxMind database.
-- A request that queries the database takes about 2 s; a Prisma client is created per request.
 - The Node-only `build:prisma:client` step (used by the Docker image scripts) does not work with
   `runtime = "cloudflare"`, so `build:cf` skips it.
