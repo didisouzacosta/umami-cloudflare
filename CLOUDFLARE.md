@@ -1,6 +1,6 @@
 # Umami on Cloudflare Workers
 
-This branch (`cloudflare`, based on Umami v3.5.0) runs Umami as a single Worker, built with
+This branch (`cloudflare`, based on Umami v3.5.0, with `next` raised from 16.4.2 to 16.4.6 for its security advisories) runs Umami as a single Worker, built with
 OpenNext. Postgres is reached through Hyperdrive. ClickHouse, Kafka and Redis are not used.
 
 ## What changed compared with upstream
@@ -66,7 +66,5 @@ Leave out `name` for a screen view. `id` keeps one person across networks, which
 
 ## Known gaps
 
-- `next@16.4.2` (pinned by Umami v3.5.0) has a known security advisory. `next build` warns about it,
-  and every other build stops. Upgrade `next` before going to production.
 - The Node-only `build:prisma:client` step (used by the Docker image scripts) does not work with
   `runtime = "cloudflare"`, so `build:cf` skips it.
