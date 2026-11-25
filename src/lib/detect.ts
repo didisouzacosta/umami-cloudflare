@@ -9,6 +9,12 @@ import { safeDecodeURIComponent } from '@/lib/url';
 
 const MAXMIND = 'maxmind';
 
+// Cloudflare Workers has no UDP sockets and no filesystem.
+const isCloudflareWorkers =
+  typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
+
+const LOCAL_IP_RANGES = new Set(['unspecified', 'loopback', 'private', 'linkLocal', 'uniqueLocal']);
+
 const PROVIDER_HEADERS = [
   // Umami custom headers (cloud mode only)
   ...(process.env.CLOUD_MODE
@@ -77,6 +83,16 @@ function decodeHeader(s: string | undefined | null): string | undefined | null {
 }
 
 async function isLocalIp(ip: string) {
+  if (isCloudflareWorkers) {
+    // is-localhost-ip probes public addresses with a UDP bind, which never settles on Workers
+    // and leaves the request hanging. The same private and loopback ranges, checked offline.
+    try {
+      return LOCAL_IP_RANGES.has(ipaddr.process(ip).range());
+    } catch {
+      return false;
+    }
+  }
+
   try {
     return await isLocalhost(ip);
   } catch {
@@ -109,7 +125,12 @@ export async function getLocation(ip: string = '', headers: Headers, skipHeaders
     }
   }
 
-  // Database lookup
+  // Database lookup. Workers cannot read the MaxMind file (the read may never settle), so an
+  // address without location headers, such as a payload `ip`, gets no location there.
+  if (isCloudflareWorkers) {
+    return null;
+  }
+
   if (!globalThis[MAXMIND]) {
     // Kept out of file tracing: an untraceable cwd makes Next copy the whole project.
     const dir = path.join(/* turbopackIgnore: true */ process.cwd(), 'geo');
