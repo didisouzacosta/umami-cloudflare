@@ -2,6 +2,8 @@ generator client {
   provider   = "prisma-client"
   output     = "../src/generated/prisma"
   engineType = "client"
+  runtime    = "cloudflare"
+  compilerBuild = "small"
 }
 
 datasource db {

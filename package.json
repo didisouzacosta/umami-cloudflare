@@ -17,7 +17,7 @@
     "dev": "dotenv run -q -- next dev --turbo",
     "build": "npm-run-all check:env build:db check:db build:tracker build:recorder build:geo build:openapi build:packages build:app",
     "start": "next start",
-    "build:docker": "npm-run-all build:db build:tracker build:recorder build:geo build:openapi build:packages build:app",
+    "build:docker": "npm-run-all generate:db:client build:tracker build:recorder build:geo build:openapi build:packages build:app",
     "start:docker": "npm-run-all check:db update:tracker start:server",
     "start-docker": "pnpm run start:docker",
     "start:env": "node scripts/start-env.js",
@@ -70,7 +70,11 @@
     "lint": "biome lint .",
     "lint:i18n": "eloqnt lint",
     "format": "biome format --write .",
-    "check": "biome check --write"
+    "check": "biome check --write",
+    "build:cf": "npm-run-all generate:db:client build:tracker build:recorder build:openapi build:packages build:cf:app",
+    "build:cf:app": "CLOUDFLARE_BUILD=1 opennextjs-cloudflare build",
+    "preview:cf": "opennextjs-cloudflare preview",
+    "deploy:cf": "opennextjs-cloudflare deploy"
   },
   "cacheDirectories": [
     ".next/cache"
@@ -79,6 +83,7 @@
     "@clickhouse/client": "^1.24.0",
     "@dicebear/core": "^10.7.0",
     "@dicebear/styles": "^10.6.0",
+    "@opennextjs/cloudflare": "^1.20.18",
     "@playwright/test": "^1.64.0",
     "@prisma/adapter-pg": "^7.10.0",
     "@prisma/client": "^7.10.0",
@@ -170,6 +175,7 @@
     "typescript": "^6.0.3",
     "vite": "^8.3.4",
     "vitest": "^5.0.3",
+    "wrangler": "^4.167.0",
     "zod-openapi": "^6.0.2"
   }
 }

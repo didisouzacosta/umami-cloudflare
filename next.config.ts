@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import path from 'node:path';
 import createNextIntlPlugin from 'next-intl/plugin';
 import pkg from './package.json' with { type: 'json' };
 import { getContentSecurityPolicy } from './src/lib/csp';
@@ -10,6 +11,26 @@ const RECORDER_SCRIPT = '/recorder.js';
 
 const isProd = process.env.NODE_ENV === 'production';
 const isVercel = Boolean(process.env.VERCEL);
+const isCloudflare = Boolean(process.env.CLOUDFLARE_BUILD);
+
+const CLOUDFLARE_TRACING_EXCLUDES = [
+  'node_modules/**/prisma/build/**',
+  'node_modules/**/@prisma/client/runtime/*.wasm-base64.*',
+  'node_modules/**/@prisma/client/runtime/query_compiler_*_bg.{cockroachdb,mysql,sqlite,sqlserver}.*',
+  'node_modules/**/wrangler/**',
+  'node_modules/**/miniflare/**',
+  'node_modules/**/workerd/**',
+  'node_modules/**/@netlify/**',
+  'node_modules/**/vitest/**',
+  'node_modules/**/@vitest/**',
+  'node_modules/**/jsdom/**',
+  'node_modules/**/msw/**',
+  'node_modules/**/@testing-library/**',
+  'node_modules/**/babel-plugin-react-compiler/**',
+  'node_modules/**/next/dist/compiled/@vercel/og/**',
+  'node_modules/**/typescript/**',
+  'node_modules/**/openapi-typescript/**',
+];
 
 const apiUrl = process.env.API_URL || '';
 const basePath = process.env.BASE_PATH || '';
@@ -224,6 +245,29 @@ export default withNextIntl({
   },
   basePath,
   output: isVercel ? undefined : 'standalone',
+  // Cloudflare Workers caps the bundle size, and OpenNext ships every traced file (it even
+  // attaches every traced .wasm). These are build tools or engines Umami never loads at runtime.
+  ...(isCloudflare
+    ? {
+        outputFileTracingExcludes: { '*': CLOUDFLARE_TRACING_EXCLUDES },
+        // Left for OpenNext's esbuild, which resolves pg with the workerd conditions (webpack
+        // would pick pg-cloudflare's empty Node build and the socket would not exist).
+        serverExternalPackages: ['@prisma/adapter-pg'],
+      }
+    : {}),
+  // Built with webpack on Cloudflare (Turbopack copies the Prisma client into every route, and
+  // the Worker then exceeds the startup CPU limit). Wrangler bundles the Prisma wasm itself.
+  webpack(config, { isServer }) {
+    if (isCloudflare && isServer) {
+      config.externals.push(({ context, request }, callback) => {
+        if (request?.endsWith('.wasm?module')) {
+          return callback(null, `import ${path.resolve(context, request)}`);
+        }
+        callback();
+      });
+    }
+    return config;
+  },
   typescript: {
     ignoreBuildErrors: true,
   },

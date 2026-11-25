@@ -1,0 +1,38 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "umami",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-11-20",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "minify": true,
+  // The bundle's sourcemaps exceed the 60 MiB upload limit.
+  "upload_source_maps": false,
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "umami"
+    }
+  ],
+  // Umami connects to Postgres through Hyperdrive. Replace the id after creating the
+  // configuration (`wrangler hyperdrive create`, or the PlanetScale flow in the dashboard).
+  // Locally, set CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE instead.
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "29c54360eb9948deb1657c2811f37d9e"
+    }
+  ],
+  "vars": {
+    "DISABLE_TELEMETRY": "1"
+  },
+  // Secrets, set with `wrangler secret put`:
+  //   DATABASE_URL  the direct Postgres URL (Umami reads its scheme; migrations use it)
+  //   APP_SECRET    random string, `openssl rand -hex 32`
+  "observability": {
+    "enabled": true
+  }
+}

@@ -872,23 +872,24 @@ export function getSchema() {
     throw new Error('DATABASE_URL is not set.');
   }
 
-  const connectionUrl = new URL(databaseUrl);
+  const connectionUrl = new URL(databaseUrl.replace(/^postgres(ql)?:/, 'http:'));
 
   return connectionUrl.searchParams.get('schema');
 }
 
-function getClient() {
-  const url = process.env.DATABASE_URL;
-  const replicaUrl = process.env.DATABASE_REPLICA_URL;
+interface ClientOptions {
+  url: string;
+  replicaUrl?: string;
+  // Workers forbid reusing a socket across requests, so each pg connection is used once.
+  singleUseConnections?: boolean;
+}
+
+function createClient({ url, replicaUrl, singleUseConnections = false }: ClientOptions) {
   const logQuery = process.env.LOG_QUERY;
-
-  if (!url) {
-    throw new Error('DATABASE_URL is not set.');
-  }
-
   const schema = getSchema();
+  const poolConfig = singleUseConnections ? { maxUses: 1 } : {};
 
-  const baseAdapter = new PrismaPg({ connectionString: url }, { schema });
+  const baseAdapter = new PrismaPg({ connectionString: url, ...poolConfig }, { schema });
 
   const baseClient = new PrismaClient({
     adapter: baseAdapter,
@@ -901,12 +902,10 @@ function getClient() {
   }
 
   if (!replicaUrl) {
-    log('Prisma initialized');
-    globalThis[PRISMA] ??= baseClient;
     return baseClient;
   }
 
-  const replicaAdapter = new PrismaPg({ connectionString: replicaUrl }, { schema });
+  const replicaAdapter = new PrismaPg({ connectionString: replicaUrl, ...poolConfig }, { schema });
 
   const replicaClient = new PrismaClient({
     adapter: replicaAdapter,
@@ -918,19 +917,96 @@ function getClient() {
     replicaClient.$on('query', log);
   }
 
-  const extended = baseClient.$extends(
+  return baseClient.$extends(
     readReplicas({
       replicas: [replicaClient],
     }),
   );
-
-  log('Prisma initialized (with replica)');
-  globalThis[PRISMA] ??= extended;
-
-  return extended;
 }
 
-const client = (globalThis[PRISMA] || getClient()) as ReturnType<typeof getClient>;
+type UmamiPrismaClient = ReturnType<typeof createClient>;
+
+function getClient(): UmamiPrismaClient {
+  const url = process.env.DATABASE_URL;
+
+  if (!url) {
+    throw new Error('DATABASE_URL is not set.');
+  }
+
+  const created = createClient({ url, replicaUrl: process.env.DATABASE_REPLICA_URL });
+
+  log(process.env.DATABASE_REPLICA_URL ? 'Prisma initialized (with replica)' : 'Prisma initialized');
+  globalThis[PRISMA] ??= created;
+
+  return created;
+}
+
+interface HyperdriveBinding {
+  connectionString: string;
+}
+
+interface WorkerRequestScope {
+  ctx: object;
+  hyperdrive?: HyperdriveBinding;
+  hyperdriveReplica?: HyperdriveBinding;
+}
+
+const requestClients = new WeakMap<object, UmamiPrismaClient>();
+
+// Where the OpenNext worker publishes the current request's { env, ctx }. Read directly rather
+// than through `getCloudflareContext()`, whose dev fallback pulls wrangler into the bundle.
+const CLOUDFLARE_CONTEXT = Symbol.for('__cloudflare-context__');
+
+function getWorkerRequestScope(): WorkerRequestScope | null {
+  const context = (globalThis as Record<symbol, unknown>)[CLOUDFLARE_CONTEXT] as
+    | { env?: Record<string, HyperdriveBinding | undefined>; ctx?: object }
+    | undefined;
+
+  if (!context?.env || !context.ctx) {
+    return null;
+  }
+
+  return {
+    ctx: context.ctx,
+    hyperdrive: context.env.HYPERDRIVE,
+    hyperdriveReplica: context.env.HYPERDRIVE_REPLICA,
+  };
+}
+
+// On Cloudflare Workers a client is created per request through Hyperdrive; elsewhere one
+// process-wide client is kept, as upstream does.
+function resolveClient(): UmamiPrismaClient {
+  const scope = getWorkerRequestScope();
+
+  if (!scope?.hyperdrive) {
+    return (globalThis[PRISMA] || getClient()) as UmamiPrismaClient;
+  }
+
+  const existing = requestClients.get(scope.ctx);
+
+  if (existing) {
+    return existing;
+  }
+
+  const created = createClient({
+    url: scope.hyperdrive.connectionString,
+    replicaUrl: scope.hyperdriveReplica?.connectionString,
+    singleUseConnections: true,
+  });
+
+  requestClients.set(scope.ctx, created);
+
+  return created;
+}
+
+const client = new Proxy({} as UmamiPrismaClient, {
+  get(_target, property) {
+    const resolved = resolveClient();
+    const value = Reflect.get(resolved, property);
+
+    return typeof value === 'function' ? value.bind(resolved) : value;
+  },
+});
 
 export default {
   client,

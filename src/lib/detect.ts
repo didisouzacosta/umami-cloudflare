@@ -111,11 +111,17 @@ export async function getLocation(ip: string = '', headers: Headers, skipHeaders
 
   // Database lookup
   if (!globalThis[MAXMIND]) {
-    const dir = path.join(process.cwd(), 'geo');
+    // Kept out of file tracing: an untraceable cwd makes Next copy the whole project.
+    const dir = path.join(/* turbopackIgnore: true */ process.cwd(), 'geo');
 
-    globalThis[MAXMIND] = await maxmind.open(
-      process.env.GEOLITE_DB_PATH || path.resolve(dir, 'GeoLite2-City.mmdb'),
-    );
+    try {
+      globalThis[MAXMIND] = await maxmind.open(
+        process.env.GEOLITE_DB_PATH || path.resolve(dir, 'GeoLite2-City.mmdb'),
+      );
+    } catch {
+      // No readable database (Cloudflare Workers has no filesystem): record no location.
+      return null;
+    }
   }
 
   const result = globalThis[MAXMIND]?.get(cleanIp);
