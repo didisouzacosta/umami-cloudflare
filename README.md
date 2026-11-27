@@ -127,11 +127,11 @@ plano. Para o painel ficar mais rápido, ponha o Worker perto do banco com `plac
    - **HYPERDRIVE:** cole a URL direta do Postgres.
    - **APP_SECRET:** gere com `openssl rand -hex 32` e guarde.
    - **DATABASE_URL:** deixe `postgresql://hyperdrive.invalid/postgres`.
-3. A Cloudflare faz o build (`pnpm build`) e o deploy (`pnpm deploy`).
+3. A Cloudflare faz o build (`pnpm build`) e o deploy (`pnpm run deploy`; o `run` é obrigatório, porque `pnpm deploy` é um comando do próprio pnpm).
 4. **Crie as tabelas** (o primeiro deploy ainda não tem a URL direta para isso). Escolha um:
    - **Automático daqui em diante (recomendado):** no painel da Cloudflare, Workers → `umami` →
      Settings → Build → Variables and secrets, crie `DIRECT_DATABASE_URL` com a URL direta do banco
-     (marque como secreta) e rode o build de novo (Deployments → Retry). O `pnpm deploy` roda as
+     (marque como secreta) e rode o build de novo (Deployments → Retry). O `pnpm run deploy` roda as
      migrations antes de publicar, toda vez.
    - **Uma vez, do seu computador:** `DATABASE_URL="postgresql://usuario:senha@host:5432/banco" npx pnpm@12.3.4 db:migrate`
      dentro da sua cópia.
@@ -160,7 +160,7 @@ npx wrangler secret put DATABASE_URL  # cole: postgresql://hyperdrive.invalid/po
 
 # 4. Build e deploy
 npx pnpm@12.3.4 build
-npx pnpm@12.3.4 deploy
+npx pnpm@12.3.4 run deploy   # o `run` é obrigatório: `pnpm deploy` é outro comando do pnpm
 ```
 
 Cuidados:
@@ -169,7 +169,7 @@ Cuidados:
   Worker publicado. Se você tem um `.env` para rodar local, tire da pasta antes do `build`.
 - O `deploy` do OpenNext chama `pnpm exec wrangler`, então o `pnpm` precisa estar no `PATH`
   (`npm i -g pnpm@12.3.4` ou `corepack enable`).
-- Com `DIRECT_DATABASE_URL` no ambiente, o `deploy` roda as migrations antes de publicar
+- Com `DIRECT_DATABASE_URL` no ambiente, o `pnpm run deploy` roda as migrations antes de publicar
   (`cloudflare/migrate.mjs`).
 
 Rodar no seu computador: [CLOUDFLARE.md, "Local run"](CLOUDFLARE.md#local-run).
