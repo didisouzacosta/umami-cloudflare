@@ -72,9 +72,16 @@ The default login is `admin` / `umami`, and Umami asks you to change it on first
 Two self-hosted Access applications cover the hostname:
 
 - **Umami · painel**: `analytics.adrianosouzacosta.com.br`, allow policy for the owner.
-- **Umami · coleta**: `/script.js`, `/recorder.js`, `/api/send`, `/api/batch`, `/api/record`, `/p`
-  and `/q`, with a bypass policy so websites and apps can send events. The more specific paths win
-  over the panel application.
+- **Umami · coleta**: `/script.js`, `/api/send` and `/api/batch`, with a bypass policy so websites
+  and apps can send events. The more specific paths win over the panel application. Session replay
+  (`/recorder.js`, `/api/record`) and pixels/links (`/p`, `/q`) are not used, so they stay behind
+  the panel's sign-in.
+
+Edge rules on the zone: the free plan's single rate limiting rule also covers `/api/send` and
+`/api/batch` (300 requests per 10 s per IP, block for 10 s), a custom rule only lets `POST` and
+`OPTIONS` reach them, and a response header rule adds HSTS, `nosniff` and `Referrer-Policy`.
+The Worker's own collection limit (`COLLECT_RATE_LIMITER`) is approximate, so the zone rule is the
+hard cap.
 
 Everything else, including `/login` and the API, asks for an Access sign-in first.
 

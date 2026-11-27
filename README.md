@@ -59,7 +59,7 @@ flowchart LR
         ACC{{Cloudflare Access<br/>painel: só quem você liberar<br/>coleta: liberada}}
         W[Worker umami<br/>OpenNext + Next.js<br/>cloudflare/worker.ts]
         AS[(Assets estáticos<br/>JS, CSS, script.js)]
-        RL[[Rate limit<br/>login e 2FA]]
+        RL[[Rate limit<br/>login e coleta]]
         H[Hyperdrive<br/>pool de conexões]
     end
 
@@ -80,7 +80,7 @@ flowchart LR
 | Assets | Arquivos estáticos servidos direto da borda, sem acordar o Worker | `assets` no `wrangler.jsonc` |
 | Hyperdrive | Guarda a senha do banco e mantém o pool de conexões perto dele | `hyperdrive` no `wrangler.jsonc` |
 | Postgres | Onde ficam sites, usuários e eventos | Fora da Cloudflare (qualquer Postgres 12+ acessível pela internet) |
-| Rate limit | 10 tentativas de login (senha e 2FA) por minuto por IP | `ratelimits` no `wrangler.jsonc` |
+| Rate limit | Login (senha e 2FA): 10 por minuto por IP. Coleta: 300 eventos por minuto por IP (aproximado) | `ratelimits` no `wrangler.jsonc`, `cloudflare/worker.ts` |
 | Cloudflare Access | Tranca o painel e a API; deixa só os caminhos de coleta abertos | Painel da Cloudflare (Zero Trust), veja [Segurança](#segurança) |
 
 ## Como funciona
@@ -185,9 +185,10 @@ achar o endereço entra no painel.
 3. **Ponha o Cloudflare Access na frente** (Zero Trust → Access → Applications), com duas aplicações
    self-hosted no mesmo domínio:
    - **Umami · painel:** o domínio inteiro, política *Allow* só para os e-mails de quem usa o painel.
-   - **Umami · coleta:** os caminhos `/script.js`, `/recorder.js`, `/api/send`, `/api/batch`,
-     `/api/record`, `/p` e `/q`, política *Bypass* para todos. O caminho mais específico vence,
-     então sites e apps continuam mandando eventos.
+   - **Umami · coleta:** os caminhos `/script.js`, `/api/send` e `/api/batch`, política *Bypass*
+     para todos. O caminho mais específico vence, então sites e apps continuam mandando eventos.
+     Só abra também `/recorder.js` e `/api/record` (gravação de sessão) ou `/p` e `/q` (pixel e
+     link) se for usar esses recursos.
 4. **Desligue o `workers.dev`** (senão o painel continua aberto por lá, sem Access): Settings →
    Domains & Routes → workers.dev → Disable. Na sua cópia, ponha `"workers_dev": false` e o domínio em
    `routes` no `wrangler.jsonc` (modelo em `wrangler.adriano.jsonc`), para o próximo deploy não ligar de novo.
@@ -196,28 +197,56 @@ achar o endereço entra no painel.
 
 ## Segurança
 
-O que já vem pronto:
+O que já vem no código:
 
 | Camada | O que faz |
 |---|---|
-| Cloudflare Access | Só quem você liberar vê o painel e a API; ataque a `/login` nem chega ao Worker |
-| Rate limit no Worker | 10 tentativas por minuto por IP em `/api/auth/login` e `/api/2fa/verify` (devolve 429) |
+| Rate limit do login | 10 tentativas por minuto por IP em `/api/auth/login` e `/api/2fa/verify` (devolve 429) |
+| Rate limit da coleta | 300 eventos por minuto por IP em `/api/send` e `/api/batch` (devolve 429, antes de chegar ao banco) |
 | `CLIENT_IP_HEADER=cf-connecting-ip` | O IP vem da Cloudflare; cabeçalhos como `True-Client-IP` mandados pelo visitante são ignorados |
 | `DATABASE_URL` sem senha | A senha do banco fica só no Hyperdrive, nunca nos segredos do Worker nem no código |
 | `DISABLE_TELEMETRY=1` | O Umami não manda telemetria para fora |
 | `global_fetch_strictly_public` | O Worker não consegue chamar endereços internos |
 | DDoS da Cloudflare | Sempre ligado, sem configuração |
 
-O que vale ligar na Cloudflare:
+> Os limites do Worker são **aproximados**: cada local da Cloudflare conta à parte, a contagem
+> sincroniza em segundo plano e um limite recém-criado leva alguns minutos para começar a valer.
+> Seguram abuso contínuo, não uma rajada curta. Para um teto firme, use a regra de rate limiting
+> da zona (abaixo).
 
-- **Regra de rate limiting no WAF** para `/api/send` e `/api/batch` (ex.: 100 pedidos por 10 s por IP,
-  ação *Block*), para ninguém encher o banco de eventos falsos. A coleta é aberta por natureza: o
-  Website ID é público.
-- **Não ligue o Bot Fight Mode nem o "Under Attack" no domínio inteiro**: eles bloqueiam o `/api/send`
-  dos apps (que não rodam o JavaScript do desafio). Se precisar, limite a regra ao painel.
+O que ligar na Cloudflare (tudo cabe no plano grátis; é o que roda em `analytics.adrianosouzacosta.com.br`):
+
+1. **Cloudflare Access** como em [Depois do deploy](#depois-do-deploy-obrigatório), com o painel em
+   sessão de 24 h, cookie preso ao aparelho (*binding cookie*) e SameSite `Lax`.
+2. **Regra de rate limiting da zona** (Security → WAF → Rate limiting rules) para `/api/send` e
+   `/api/batch` do seu host: 300 pedidos em 10 s por IP, ação *Block* por 10 s. É o teto firme, na
+   borda, antes do Worker. O plano grátis tem **uma** regra: se ela já existe para outro serviço,
+   junte as duas condições com `or` na mesma regra.
+3. **Regra personalizada do WAF** (Security → WAF → Custom rules): no seu host, `/api/send` e
+   `/api/batch` só aceitam `POST` e `OPTIONS` (o preflight do CORS); o resto é bloqueado.
+   ```text
+   (http.host eq "analytics.suaempresa.com.br" and http.request.uri.path in {"/api/send" "/api/batch"}
+    and not http.request.method in {"POST" "OPTIONS"})
+   ```
+4. **Cabeçalhos de segurança** (Rules → Transform Rules → Response headers), só no seu host:
+   `Strict-Transport-Security: max-age=31536000`, `X-Content-Type-Options: nosniff` e
+   `Referrer-Policy: strict-origin-when-cross-origin`.
+5. **TLS mínimo 1.2** (SSL/TLS → Edge Certificates) e **DNSSEC** (DNS → Settings; depois cadastre o
+   registro DS no registrador do domínio, como o Registro.br).
+6. **Alerta de ataque** (Notifications → HTTP DDoS Attack Alert) e o alerta de orçamento da conta.
+
+O que **não** ligar:
+
+- **Bot Fight Mode** e **"Under Attack" no domínio inteiro**: bloqueiam o `/api/send` dos apps e dos
+  servidores (que não rodam o JavaScript do desafio), e o plano grátis não aceita exceção. O "Under
+  Attack" fica só para emergência.
+
+No próprio Umami e no banco:
+
+- Troque a senha padrão, ligue o 2FA e dê o papel *view-only* a quem só lê relatórios.
 - No script de cada site, preencha `data-domains` para não contar visitas de cópias do seu site.
-- Usuários do Umami com o mínimo de acesso (papel *view-only* para quem só lê relatórios) e 2FA.
-- Banco com IP liberado só para a Cloudflare, quando o provedor permitir, e backup ligado.
+- No banco, o usuário do Hyperdrive só precisa ler e gravar dados (as migrations rodam com outro
+  usuário, pela URL direta), com senha forte e backup ligado.
 
 ## Integrar: site (web)
 
