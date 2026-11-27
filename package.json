@@ -15,7 +15,8 @@
   },
   "scripts": {
     "dev": "dotenv run -q -- next dev --turbo",
-    "build": "npm-run-all check:env build:db check:db build:tracker build:recorder build:geo build:openapi build:packages build:app",
+    "build": "DATABASE_URL=${DATABASE_URL:-postgresql://build:build@localhost:5432/build} npm-run-all build:cf",
+    "build:node": "npm-run-all check:env build:db check:db build:tracker build:recorder build:geo build:openapi build:packages build:app",
     "start": "next start",
     "build:docker": "npm-run-all generate:db:client build:tracker build:recorder build:geo build:openapi build:packages build:app",
     "start:docker": "npm-run-all check:db update:tracker start:server",
@@ -74,7 +75,9 @@
     "build:cf": "npm-run-all generate:db:client build:tracker build:recorder build:openapi build:packages build:cf:app",
     "build:cf:app": "CLOUDFLARE_BUILD=1 opennextjs-cloudflare build",
     "preview:cf": "opennextjs-cloudflare preview",
-    "deploy:cf": "opennextjs-cloudflare deploy"
+    "deploy:cf": "opennextjs-cloudflare deploy",
+    "deploy": "node cloudflare/migrate.mjs && opennextjs-cloudflare deploy",
+    "deploy:cf:adriano": "node cloudflare/migrate.mjs && opennextjs-cloudflare deploy --config wrangler.adriano.jsonc"
   },
   "cacheDirectories": [
     ".next/cache"
@@ -177,5 +180,19 @@
     "vitest": "^5.0.3",
     "wrangler": "^4.167.0",
     "zod-openapi": "^6.0.2"
+  },
+  "packageManager": "pnpm@12.3.4",
+  "cloudflare": {
+    "bindings": {
+      "APP_SECRET": {
+        "description": "Texto aleatório que assina as sessões do painel. Gere com `openssl rand -hex 32` e guarde num lugar seguro."
+      },
+      "DATABASE_URL": {
+        "description": "Deixe `postgresql://hyperdrive.invalid/postgres`. O Umami só lê o esquema; as consultas vão pelo **Hyperdrive**, que guarda a senha do banco."
+      },
+      "HYPERDRIVE": {
+        "description": "Conexão com o **Postgres** do Umami (PlanetScale, Neon, Supabase ou outro com acesso pela internet). Use a URL direta do banco: `postgresql://usuario:senha@host:5432/banco`."
+      }
+    }
   }
 }

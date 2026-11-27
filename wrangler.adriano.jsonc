@@ -1,0 +1,63 @@
+{
+  // Deploy do Adriano (analytics.adrianosouzacosta.com.br, atrás do Cloudflare Access).
+  // Publicar: `pnpm deploy:cf:adriano`. Para outra conta ou empresa, copie para
+  // wrangler.<nome>.jsonc e troque o domínio, o id do Hyperdrive e a região (veja o README).
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "umami",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-11-20",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "minify": true,
+  // Served only at the custom domain, which Cloudflare Access protects (panel behind sign-in;
+  // /script.js, /recorder.js, /api/send, /api/batch, /api/record, /p and /q public for collection).
+  // workers.dev and preview URLs are off: they would reach the Worker without Access.
+  "routes": [{ "pattern": "analytics.adrianosouzacosta.com.br", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  // Next to the PlanetScale database (aws-us-east-1): a request makes several sequential queries.
+  "placement": { "mode": "targeted", "region": "aws:us-east-1" },
+  // The bundle's sourcemaps exceed the 60 MiB upload limit.
+  "upload_source_maps": false,
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "umami"
+    }
+  ],
+  // Umami connects to Postgres through Hyperdrive. Replace the id after creating the
+  // configuration (`wrangler hyperdrive create`, or the PlanetScale flow in the dashboard).
+  // Locally, set CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE instead.
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "29c54360eb9948deb1657c2811f37d9e"
+    }
+  ],
+  // Sign-in attempts per IP (password and 2FA), enforced in cloudflare/worker.ts.
+  "ratelimits": [
+    {
+      "name": "LOGIN_RATE_LIMITER",
+      "namespace_id": "7341",
+      "simple": { "limit": 10, "period": 60 }
+    }
+  ],
+  "vars": {
+    "DISABLE_TELEMETRY": "1",
+    // Cloudflare sets cf-connecting-ip; clients can send True-Client-IP, which Umami reads first.
+    "CLIENT_IP_HEADER": "cf-connecting-ip"
+  },
+  // Secrets, set with `wrangler secret put` or `wrangler deploy --secrets-file`:
+  //   DATABASE_URL  any URL with the postgresql scheme and no credentials, such as
+  //                 postgresql://hyperdrive.invalid/postgres. Umami reads only its scheme here;
+  //                 queries go through Hyperdrive. Migrations use the real URL, from your machine.
+  //   APP_SECRET    random string, `openssl rand -hex 32`
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "head_sampling_rate": 1 },
+    "traces": { "enabled": true, "head_sampling_rate": 0.1 }
+  }
+}

@@ -1,40 +1,40 @@
 {
+  // Configuração modelo: é a que o botão "Deploy to Cloudflare" usa. Ela não tem domínio próprio,
+  // então o Worker sobe no endereço workers.dev da conta de quem clicou. Depois de pôr um domínio
+  // e o Cloudflare Access na frente (README, "Depois do deploy"), desligue o workers_dev numa cópia
+  // deste arquivo (wrangler.<nome>.jsonc), como em wrangler.adriano.jsonc.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "umami",
   "main": "cloudflare/worker.ts",
   "compatibility_date": "2026-11-20",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "minify": true,
-  // Served only at the custom domain, which Cloudflare Access protects (panel behind sign-in;
-  // /script.js, /recorder.js, /api/send, /api/batch, /api/record, /p and /q public for collection).
-  // workers.dev and preview URLs are off: they would reach the Worker without Access.
-  "routes": [{ "pattern": "analytics.adrianosouzacosta.com.br", "custom_domain": true }],
-  "workers_dev": false,
+  "workers_dev": true,
   "preview_urls": false,
-  // Next to the PlanetScale database (aws-us-east-1): a request makes several sequential queries.
-  "placement": { "mode": "targeted", "region": "aws:us-east-1" },
-  // The bundle's sourcemaps exceed the 60 MiB upload limit.
+  // Os sourcemaps do pacote passam do limite de 60 MiB de envio.
   "upload_source_maps": false,
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
+  // O OpenNext chama o próprio Worker por aqui; o nome tem de ser o do Worker.
   "services": [
     {
       "binding": "WORKER_SELF_REFERENCE",
       "service": "umami"
     }
   ],
-  // Umami connects to Postgres through Hyperdrive. Replace the id after creating the
-  // configuration (`wrangler hyperdrive create`, or the PlanetScale flow in the dashboard).
-  // Locally, set CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE instead.
+  // O Umami fala com o Postgres pelo Hyperdrive. O botão cria a configuração (pede a URL do banco);
+  // na mão, `npx wrangler hyperdrive create umami --connection-string=postgresql://...` e troque o id.
+  // Localmente vale o localConnectionString (Postgres do README, "Rodar no Mac").
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "29c54360eb9948deb1657c2811f37d9e"
+      "id": "00000000000000000000000000000000",
+      "localConnectionString": "postgresql://umami:umami@127.0.0.1:25432/umami"
     }
   ],
-  // Sign-in attempts per IP (password and 2FA), enforced in cloudflare/worker.ts.
+  // Tentativas de login por IP (senha e 2FA), aplicado em cloudflare/worker.ts.
   "ratelimits": [
     {
       "name": "LOGIN_RATE_LIMITER",
@@ -44,14 +44,13 @@
   ],
   "vars": {
     "DISABLE_TELEMETRY": "1",
-    // Cloudflare sets cf-connecting-ip; clients can send True-Client-IP, which Umami reads first.
+    // A Cloudflare manda o cf-connecting-ip; o cliente pode mandar True-Client-IP, que o Umami leria primeiro.
     "CLIENT_IP_HEADER": "cf-connecting-ip"
   },
-  // Secrets, set with `wrangler secret put` or `wrangler deploy --secrets-file`:
-  //   DATABASE_URL  any URL with the postgresql scheme and no credentials, such as
-  //                 postgresql://hyperdrive.invalid/postgres. Umami reads only its scheme here;
-  //                 queries go through Hyperdrive. Migrations use the real URL, from your machine.
-  //   APP_SECRET    random string, `openssl rand -hex 32`
+  // Segredos (o botão pede os dois; na mão, `wrangler secret put` ou `wrangler deploy --secrets-file`):
+  //   DATABASE_URL  postgresql://hyperdrive.invalid/postgres (sem senha de propósito: o Umami só lê o
+  //                 esquema; as consultas vão pelo Hyperdrive, que guarda a senha do banco)
+  //   APP_SECRET    texto aleatório, `openssl rand -hex 32`
   "observability": {
     "enabled": true,
     "logs": { "enabled": true, "head_sampling_rate": 1 },

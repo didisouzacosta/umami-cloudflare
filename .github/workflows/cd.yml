@@ -19,6 +19,7 @@ on:
 jobs:
   build:
     name: Build, push, and deploy
+    if: github.repository == 'umami-software/umami'
     runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions:
       contents: read

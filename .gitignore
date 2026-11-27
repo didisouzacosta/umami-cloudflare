@@ -65,3 +65,7 @@ yarn-error.log*
 .open-next
 .wrangler
 .dev.vars*
+
+# o botão Deploy to Cloudflare lê este arquivo
+!.dev.vars.example
+secrets.json
