@@ -22,6 +22,15 @@ It is served at `https://analytics.adrianosouzacosta.com.br`, behind Cloudflare 
 
 The gzipped bundle is about 3.7 MB, so the Workers Paid plan is required (Free allows 3 MB).
 
+## Hyperdrive caching is off
+
+Hyperdrive caches read queries for 60 s by default. The panel then reads cached answers: a website,
+funnel or report created a moment ago is missing from its list for up to a minute, so it looks as if
+it was not created (on 08/12/2026 this produced a duplicate website). Collection only writes, which is
+never cached, so caching bought nothing. It is disabled on the `umami` configuration
+(`wrangler hyperdrive update <id> --caching-disabled`, 09/12/2026); create new ones with
+`--caching-disabled`.
+
 ## Latency
 
 A request served by a warm isolate takes about 30 ms of CPU. A cold isolate first runs the

@@ -147,7 +147,7 @@ cd umami-cloudflare
 npx pnpm@12.3.4 install
 
 # 1. Hyperdrive apontando para o seu Postgres (pule se criou pelo painel, com o PlanetScale)
-npx wrangler hyperdrive create umami --connection-string="postgresql://usuario:senha@host:5432/banco"
+npx wrangler hyperdrive create umami --caching-disabled --connection-string="postgresql://usuario:senha@host:5432/banco"
 #    Copie o id que sair e ponha no lugar de 000... em "hyperdrive" no wrangler.jsonc
 
 # 2. Tabelas
@@ -192,7 +192,11 @@ achar o endereço entra no painel.
 4. **Desligue o `workers.dev`** (senão o painel continua aberto por lá, sem Access): Settings →
    Domains & Routes → workers.dev → Disable. Na sua cópia, ponha `"workers_dev": false` e o domínio em
    `routes` no `wrangler.jsonc` (modelo em `wrangler.adriano.jsonc`), para o próximo deploy não ligar de novo.
-5. **Crie os sites** em Settings → Websites → Add website. Cada site ou app tem um **Website ID**
+5. **Desligue o cache do Hyperdrive:** `npx wrangler hyperdrive update <id> --caching-disabled`
+   (ou no painel: Hyperdrive → `umami` → Settings → Caching → Disable). Com o cache ligado (padrão:
+   60 s), o painel lê respostas guardadas: o site, funil ou relatório que você acabou de criar não aparece
+   na lista por até um minuto, e parece que não foi criado. A coleta só grava, então não ganha nada com o cache.
+6. **Crie os sites** em Settings → Websites → Add website. Cada site ou app tem um **Website ID**
    (UUID): é ele que vai no script e no `/api/send`.
 
 ## Segurança
@@ -328,7 +332,7 @@ Regras:
    pare e me avise.
 2. Nunca escreva senha ou URL do banco em arquivo versionado nem no chat; peça para eu colar no
    terminal quando precisar (wrangler secret put, variáveis só no comando).
-3. Crie o Hyperdrive, ponha o id numa cópia do wrangler.jsonc chamada wrangler.<nome>.jsonc, com o
+3. Crie o Hyperdrive com o cache desligado (--caching-disabled), ponha o id numa cópia do wrangler.jsonc chamada wrangler.<nome>.jsonc, com o
    domínio em "routes" (custom_domain), "workers_dev": false e "placement" na região do banco
    (modelo: wrangler.adriano.jsonc). Adicione um script "deploy:cf:<nome>" no package.json como o
    "deploy:cf:adriano".
